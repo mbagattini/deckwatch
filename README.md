@@ -17,8 +17,8 @@ Questo file contiene i dettagli tecnici.
   della giornata ha sempre un limite; le singole app solo se lo imposti. Ogni limite
   ha due valori:
   - *concordato*: arriva un avviso "chiudi appena possibile";
-  - *massimo*: in modalità enforce l'app si chiude; in modalità monitor arriva solo un
-    avviso.
+  - *massimo*: in modalità enforce l'app si chiude, con un preavviso 2 minuti prima;
+    in modalità monitor arriva solo un avviso.
 - **Crescita** (scuola, studio, programmazione…): tempo che non conta come svago.
   - **Siti:** valgono solo quando Firefox è in primo piano e **tutte** le schede aperte
     sono su siti della lista.

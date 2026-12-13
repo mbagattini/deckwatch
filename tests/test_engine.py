@@ -173,9 +173,24 @@ class MonitorTests(Base):
         sims = [e for e in self.eng.state["events"] if e[2] == "sim"]
         self.assertEqual(len(sims), 1)
 
-    def test_no_countdown_by_default(self):
+    def test_hard_countdown_by_default(self):
         self.pf.fg = GD
-        self.run_for(59 * 60)
+        self.run_for(62 * 60)
+        self.assertNotIn("⏳ Countdown", self.titles())  # niente prima dei 2 minuti
+        self.run_for(60)
+        cd = [n for n in self.pf.notes if n[0] == "⏳ Countdown"]
+        self.assertEqual(len(cd), 1)
+        self.assertEqual(cd[0][1], "Mancano 2 min al limite massimo per Geometry Dash.")
+        self.assertTrue(cd[0][2])           # critica: visibile sopra il gioco
+        self.assertEqual(self.pf.alarms, 0)  # senza suono
+        self.assertEqual(self.pf.popups, [])
+
+    def test_countdown_can_be_disabled(self):
+        self.policy_text = 'mode = "monitor"\ncountdown_hard = []'
+        self.eng = self.make_engine()
+        self.eng.start(self.now)
+        self.pf.fg = GD
+        self.run_for(64 * 60)
         self.assertNotIn("⏳ Countdown", self.titles())
 
     def test_pause_works_in_monitor_and_growth_survives(self):
@@ -219,6 +234,25 @@ class MonitorTests(Base):
 
 class EnforceTests(Base):
     policy_text = 'mode = "enforce"'
+
+    def test_countdown_two_minutes_before_close(self):
+        self.pf.fg = GD
+        self.run_for(63 * 60 + 10)
+        cd = [n for n in self.pf.notes if n[0] == "⏳ Countdown"]
+        self.assertEqual([n[1] for n in cd],
+                         ["Tra 2 min Geometry Dash verrà chiuso: salva adesso."])
+        self.assertTrue(cd[0][2])
+        self.assertEqual(self.pf.kills, [])
+        self.assertEqual(self.pf.alarms, 0)
+        self.run_for(2 * 60)
+        self.assertEqual(self.pf.kills, ["steam:322170"])
+
+    def test_total_countdown(self):
+        self.pf.fg = MC
+        self.run_for(123 * 60 + 10)
+        self.assertIn("Tra 2 min le app verranno chiuse: salva adesso.",
+                      [n[1] for n in self.pf.notes if n[0] == "⏳ Countdown"])
+        self.assertEqual(self.pf.kills, [])
 
     def test_hard_closes_and_relaunch(self):
         self.pf.fg = GD
@@ -455,6 +489,50 @@ hard = 60
         self.assertEqual(newpol.idle_minutes, 2)
         self.assertEqual(newpol.relaunch_seconds, 25)
         self.assertFalse(newpol.legacy)
+
+    def test_enforce_upgrade_values(self):
+        cur = d.load_toml_text(d.render_policy({"idle_minutes": 4, "relaunch_seconds": 30}))
+        new = d.Policy(d.load_toml_text(d.render_policy(d.enforce_upgrade_values(cur))))
+        self.assertTrue(new.enforce)
+        self.assertEqual(new.countdown_hard, [2])
+        self.assertEqual((new.idle_minutes, new.relaunch_seconds), (4, 30))
+        self.assertEqual(new.on_total_exceeded, "kill")
+        cur["countdown_hard"] = [5, 1]   # un preavviso già scelto resta
+        self.assertEqual(d.enforce_upgrade_values(cur)["countdown_hard"], [5, 1])
+
+    def _daemon(self, root, meta):
+        dm = object.__new__(d.Daemon)
+        dm.paths = d.Paths(root / "cfg", root / "state")
+        dm.paths.config_dir.mkdir(parents=True, exist_ok=True)
+        dm.meta = d.JsonFile(root / "meta.json")
+        for k, v in meta.items():
+            dm.meta.set(k, v)
+        dm.outbox = FakeOutbox()
+        return dm
+
+    def test_enforce_upgrade_once(self):
+        with tempfile.TemporaryDirectory() as t:
+            dm = self._daemon(Path(t), {"seen_apps": {}})
+            pf = dm.paths.policy_file
+            pf.write_text(d.render_policy({"idle_minutes": 4}))
+            pol = dm._enforce_upgrade(d.load_policy_file(pf))
+            self.assertTrue(pol.enforce)
+            self.assertEqual(pol.countdown_hard, [2])
+            self.assertEqual(d.load_policy_file(pf).idle_minutes, 4)
+            self.assertTrue(pf.with_name("policy.toml.bak").exists())
+            self.assertTrue(dm.meta.get(d.ENFORCE_UPGRADE_KEY))
+            self.assertIn("modalità enforce", dm.outbox.parents[0][1])
+
+    def test_enforce_upgrade_skipped_on_new_install(self):
+        with tempfile.TemporaryDirectory() as t:
+            dm = self._daemon(Path(t), {})
+            pf = dm.paths.policy_file
+            pf.write_text(d.render_policy())
+            pol = dm._enforce_upgrade(d.load_policy_file(pf))
+            self.assertFalse(pol.enforce)
+            self.assertFalse(d.load_policy_file(pf).enforce)
+            self.assertTrue(dm.meta.get(d.ENFORCE_UPGRADE_KEY))
+            self.assertEqual(dm.outbox.parents, [])
 
     def test_example_files_valid(self):
         root = Path(__file__).resolve().parent.parent

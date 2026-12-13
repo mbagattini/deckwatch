@@ -65,12 +65,17 @@ stato attuale e prossimi passi. Va aggiornato a ogni sessione di lavoro signific
        sarebbe chiusa automaticamente";
      - in enforce: chiusura immediata, senza tempo di grazia. Se riapre l'app: avviso
        e chiusura dopo 20 secondi.
-   - Countdown predisposto (`countdown_soft` e `countdown_hard`), oggi vuoto.
+   - Preavviso **2 minuti** prima del massimo (`countdown_hard = [2]`): notifica critica
+     senza suono, "Tra 2 min X verrà chiuso: salva adesso." `countdown_soft` è vuoto.
    - Le modifiche ai limiti valgono subito.
 3. **Modalità**
-   - `monitor` è quella attuale: niente chiusure per i limiti, solo simulazione nel
-     report.
-   - `enforce` va attivata in futuro.
+   - `monitor`: niente chiusure per i limiti, solo simulazione nel report. Usata fino
+     alla 0.4.1.
+   - `enforce` è attiva dalla **0.4.2**: la attiva l'aggiornamento stesso con una
+     conversione una tantum di `policy.toml` (flag `upgrade_0_4_2_enforce` in
+     `meta.json`, copia in `policy.toml.bak`). Se i genitori rimettono `monitor`, resta.
+   - A tempo totale finito: `on_total_exceeded = "kill"` (deciso): si chiudono le app di
+     svago, la Deck resta accesa; crescita e app consentite restano usabili.
    - `/timer_concedi_extra` funziona anche in monitor.
    - `/timer_spegni_deck` in monitor mostra solo un avviso simulato.
 4. **Pausa** (`/timer_pausa [min]`)
@@ -140,7 +145,10 @@ stato attuale e prossimi passi. Va aggiornato a ogni sessione di lavoro signific
 12. **Email:** solo via Brevo, con una chiave SMTP di solo invio. Niente password per
     le app di Google.
 
-## Stato (aggiornato al 21/11/2026, versione 0.4.1)
+## Stato (aggiornato al 13/12/2026, versione 0.4.2)
+
+La 0.4.2 attiva `enforce` con il preavviso di 2 minuti. Va unita a `main` solo dopo che
+il ragazzo è stato avvisato: da lì la Deck la installa entro un giorno.
 
 La 0.4.0 introduce la "crescita" (siti e app con dettaglio nel report) al posto della
 "scuola". Non è ancora provata sulla Deck: da verificare con
@@ -173,8 +181,6 @@ La 0.4.0 introduce la "crescita" (siti e app con dettaglio nel report) al posto 
 
 ## Da discutere / fare
 
-- **Punto 8:** blocco totale e spegnimento quando si passerà a `enforce` (comportamento
-  di `on_total_exceeded`, `/timer_spegni_deck` reale).
 - **Prova del gamepad.**
 - **Più avanti, se serve:**
   - protezione vera (servizio di sistema, password sudo tenuta dai genitori);

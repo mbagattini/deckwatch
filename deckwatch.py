@@ -53,7 +53,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Python < 3.11
     tomllib = None
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"
 
 APP = "deckwatch"
 TICK = 10.0
@@ -358,6 +358,9 @@ def default_day_type(date: dt.date) -> str:
     return "festivo" if date.weekday() >= 5 else "feriale"
 
 
+DEFAULT_COUNTDOWN_HARD = [2]
+
+
 class Policy:
     """Impostazioni tecniche (policy.toml). I limiti stanno in limiti.toml."""
     KEYS = {"mode", "idle_minutes", "default_hard_margin", "lock_message", "lock_grace_seconds",
@@ -389,7 +392,8 @@ class Policy:
         self.together_repeat_minutes = _num(data.get("together_repeat_minutes", 30),
                                             "together_repeat_minutes") or 30.0
         self.countdown_soft = _num_list(data.get("countdown_soft", []), "countdown_soft")
-        self.countdown_hard = _num_list(data.get("countdown_hard", []), "countdown_hard")
+        self.countdown_hard = _num_list(data.get("countdown_hard", DEFAULT_COUNTDOWN_HARD),
+                                        "countdown_hard")
         self.alerts = bool(data.get("alerts", True))
         self.exclude = _patterns(data.get("exclude", DEFAULT_EXCLUDE), "exclude")
         self.always_allowed = _patterns(data.get("always_allowed", DEFAULT_ALLOWED), "always_allowed")
@@ -1425,7 +1429,8 @@ class Engine:
             return
         for x in due:
             fl[f"{lid}|{kind}cd|{x:g}|{limit:g}"] = 1
-        self._say("⏳ Countdown", text(remaining), level="info", kind="warn", event=False)
+        # notifica critica: con un gioco a tutto schermo quella normale non si vede
+        self._say("⏳ Countdown", text(remaining), level="soft", kind="warn", event=False)
 
     def _check(self, lid: str, name: str | None, lim: Limit, used: float, ts: float) -> str:
         fl, pol = self.state["flags"], self.policy
@@ -1449,8 +1454,9 @@ class Engine:
         rem = lim.hard - used
         if rem > 0:
             if pol.enforce:
-                msg = lambda r: (f"Tra {fmt_min(r)} {name} verrà chiuso." if name else
-                                 f"Tra {fmt_min(r)} le app verranno chiuse.")
+                msg = lambda r: (f"Tra {fmt_min(r)} {name} verrà chiuso: salva adesso."
+                                 if name else
+                                 f"Tra {fmt_min(r)} le app verranno chiuse: salva adesso.")
             else:
                 msg = lambda r: f"Mancano {fmt_min(r)} al limite massimo {what}."
             self._countdown(lid, "hard", lim.hard, rem, pol.countdown_hard, msg)
@@ -2810,8 +2816,9 @@ idle_minutes = {g("idle_minutes", 2):g}
 default_hard_margin = {g("default_hard_margin", 5):g}
 
 # Avvisi "mancano N minuti" prima del tempo concordato e del massimo (vuoto = nessuno).
+# Sono notifiche critiche senza suono: si vedono anche sopra un gioco a tutto schermo.
 countdown_soft = {nums(g("countdown_soft", []))}
-countdown_hard = {nums(g("countdown_hard", []))}
+countdown_hard = {nums(g("countdown_hard", DEFAULT_COUNTDOWN_HARD))}
 
 # Pausa da Telegram: messaggio e secondi per salvare prima che le app si chiudano.
 lock_message = {q(g("lock_message", "Mamma e papà hanno messo in pausa la Deck."))}
@@ -2853,6 +2860,19 @@ def migrate_policy_values(raw: dict) -> dict:
     if "on_total_exceeded" in g:
         keep["on_total_exceeded"] = g["on_total_exceeded"]
     return keep
+
+
+# Conversione una tantum della 0.4.2: si passa a enforce con il preavviso di 2 minuti.
+# Viene fatta una sola volta (meta.json): se poi i genitori rimettono "monitor", resta così.
+ENFORCE_UPGRADE_KEY = "upgrade_0_4_2_enforce"
+
+
+def enforce_upgrade_values(raw: dict) -> dict:
+    v = migrate_policy_values(raw)
+    v["mode"] = "enforce"
+    if not v.get("countdown_hard"):
+        v["countdown_hard"] = list(DEFAULT_COUNTDOWN_HARD)
+    return v
 
 
 class LimitsStore:
@@ -3011,9 +3031,11 @@ class Daemon:
         self._update_chat = None
         self._last_policy_err = None
         self._last_limits_err = None
+        policy_ok = True
         try:
             policy = load_policy_file(paths.policy_file)
         except Exception as e:
+            policy_ok = False
             log.error("policy.toml non valido (%s): uso i valori predefiniti", e)
             self.outbox.to_parents(f"⚠️ policy.toml non valido: {e}\nUso i valori predefiniti.")
             policy = Policy({})
@@ -3021,6 +3043,8 @@ class Daemon:
         if policy.legacy:
             self._migrate_policy(policy)
             policy = load_policy_file(paths.policy_file)
+        if policy_ok and not self.meta.get(ENFORCE_UPGRADE_KEY):
+            policy = self._enforce_upgrade(policy)
         self._policy_mtime = self._mtime(paths.policy_file)
         self.engine = Engine(self.platform, DayStore(paths.days_dir), self.outbox, cfg, policy,
                              limits, JsonFile(paths.overrides_file), self.meta,
@@ -3067,6 +3091,30 @@ class Daemon:
             log.info("policy.toml convertito al nuovo formato (copia in policy.toml.bak)")
         except OSError:
             log.exception("Conversione di policy.toml non riuscita")
+
+    def _enforce_upgrade(self, policy: Policy) -> Policy:
+        p = self.paths.policy_file
+        # solo su un'installazione già avviata (seen_apps c'è dal primo avvio)
+        if not p.exists() or self.meta.get("seen_apps") is None:
+            self.meta.set(ENFORCE_UPGRADE_KEY, True)
+            return policy
+        try:
+            shutil.copy2(p, p.with_name("policy.toml.bak"))
+            atomic_write(p, render_policy(enforce_upgrade_values(policy.raw)))
+            new = load_policy_file(p)
+        except Exception:
+            log.exception("Passaggio a enforce non riuscito")
+            return policy
+        self.meta.set(ENFORCE_UPGRADE_KEY, True)
+        cd = ", ".join(fmt_min(x) for x in new.countdown_hard) or "nessuno"
+        log.info("policy.toml: modalità enforce attivata (copia in policy.toml.bak)")
+        self.outbox.to_parents(
+            f"🔄 Con l'aggiornamento alla {__version__} è attiva la modalità enforce: al "
+            f"tempo massimo le app di svago vengono chiuse (app e siti di crescita restano "
+            f"usabili). Preavviso prima della chiusura: {cd}.\n"
+            f"Per tornare a monitor: mode = \"monitor\" in policy.toml "
+            f"(copia del file precedente in policy.toml.bak).")
+        return new
 
     def _reload_rules(self) -> None:
         eng = self.engine

@@ -20,8 +20,9 @@ idle_minutes = 2
 default_hard_margin = 5
 
 # Avvisi "mancano N minuti" prima del tempo concordato e del massimo (vuoto = nessuno).
+# Sono notifiche critiche senza suono: si vedono anche sopra un gioco a tutto schermo.
 countdown_soft = []
-countdown_hard = []
+countdown_hard = [2]
 
 # Pausa da Telegram: messaggio e secondi per salvare prima che le app si chiudano.
 lock_message = "Mamma e papà hanno messo in pausa la Deck."

@@ -52,17 +52,19 @@ Ogni limite ha due valori:
 | | Cosa succede |
 |---|---|
 | **Tempo concordato** | Sulla Deck compare "Il tempo concordato per … è terminato. Chiudi appena possibile.", senza suono per non distrarlo durante il gioco. |
-| **Tempo massimo** (di solito il concordato + **5 minuti**) | Compare una finestra con un suono di avviso, che interrompe il gioco. Oggi, in prova, il gioco non viene chiuso; con le regole attive si chiude. |
+| **2 minuti prima del massimo** | Avviso visibile anche sopra il gioco, senza suono: "Tra 2 min … verrà chiuso: salva adesso." |
+| **Tempo massimo** (di solito il concordato + **5 minuti**) | Compare una finestra con un suono di avviso e il gioco si chiude subito. |
 
 ## Prova e regole attive
 
 DeckWatch ha due modalità:
 
-- **Prova (monitor)**, attiva adesso. Il programma misura, avvisa e manda i report,
+- **Prova (monitor)**, usata fino alla versione 0.4.2. Il programma misura, avvisa e manda i report,
   ma non chiude mai i giochi per i limiti. Nel vostro report trovate scritto cosa
   sarebbe successo, per esempio "Geometry Dash sarebbe stato chiuso alle 17:05". È
   un modo per abituarsi insieme alle regole prima di renderle effettive.
-- **Regole attive (enforce).** Al tempo massimo il gioco si chiude. Se lo riapre,
+- **Regole attive (enforce)**, attive dalla versione 0.4.2. Due minuti prima arriva il
+  preavviso; al tempo massimo il gioco si chiude. Se lo riapre,
   compare un avviso e dopo **20 secondi** si richiude. A tempo totale finito restano
   usabili solo le app e i siti di crescita e le app di sistema.
 
